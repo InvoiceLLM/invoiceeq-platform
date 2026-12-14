@@ -850,11 +850,14 @@ export default function AuditorReviewPage() {
                   const confidence = invoice.field_confidence?.[azureKey];
                   const isLowConfidence = confidence != null && confidence < LOW_CONFIDENCE_THRESHOLD;
                   const rawValue = displayValue(key);
+                  // FE Gap 741: a `type="number"` input discards any value that is not a
+                  // plain number, so the currency string `fmt()` produced ("₹78,148.00",
+                  // or "—" for null) left Total / Tax / Subtotal / Invoice Discount blank
+                  // on every invoice. A number field gets the number only; the currency
+                  // is shown by its own Currency field.
                   const displayed =
-                    key in corrections
+                    key in corrections || type === "number"
                       ? rawValue
-                      : type === "number"
-                      ? fmt(rawValue ? Number(rawValue) : null, invoice.currency)
                       : type === "percent" && rawValue
                       ? `${rawValue}%`
                       : rawValue;
