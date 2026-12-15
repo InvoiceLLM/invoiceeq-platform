@@ -302,19 +302,26 @@ single-select are radios (`role="radio"` in a `role="radiogroup"`).
    nothing to do with scheduled Drive sync.
 
 3. **Output destinations** — Email summary / Google Drive archive / Webhook /
-   Dashboard only. Multi-select. **Email summary and Drive archive are disabled**
-   with a "Not available yet" pill naming the gap that will build each (BE Gap 339 /
-   BE Gap 338). They cannot be selected, so a user cannot lose a selection on save.
-   The two available options carry the same "where this is configured" pointer as
-   step 1 (webhook → Settings → Webhooks).
-   * The disabled treatment is **belt and braces, not a replacement for handling the
-     422**: `handleSave()` still surfaces the backend's own `detail` string verbatim
-     in the error banner, and — critically — **does not clear the user's selections**
-     on a failed save. If the two ever diverge (a newer backend, a stale bundle,
-     someone driving the API by hand), the user sees the real reason and still has
-     their draft. The backend message already names the destination, the gap, and
-     what *is* available, which is why it is shown rather than replaced with a
-     generic string.
+   Dashboard only. Multi-select. **All four are live** (as of FE Gap 742,
+   2026-12-15). Each carries a "where this is configured" pointer: Email summary →
+   Settings → Email Setup, Google Drive archive → Settings → Connectors, Webhook →
+   Settings → Webhooks. The step subtitle states the two preconditions: email
+   summaries need a registered sender, and Drive archive needs Drive connected with
+   write permission.
+   * *History:* Email summary and Drive archive originally shipped disabled with a
+     "Not available yet" pill naming the gap that would build each (BE Gap 339 /
+     BE Gap 338). Email summary was un-gated when BE Gap 339 landed. Drive archive
+     was **not** un-gated when BE Gap 338 landed (2026-08-30) and kept showing
+     "Not available yet — BE Gap 338 …" to customers until FE Gap 742. Rule since
+     then: `Option.unavailable` is customer copy and never names an internal
+     tracker id, and it is removed in the same change that ships the backend.
+   * **The 422 path is what enforces preconditions now**: `handleSave()` surfaces
+     the backend's own `detail` string verbatim in the error banner, and — critically
+     — **does not clear the user's selections** on a failed save. For Drive archive
+     the backend rejects a connection without a write grant (a pre-2026-08-30
+     `drive.readonly` connection, or none at all) with a message telling the user to
+     reconnect under Settings → Connectors, which is why it is shown rather than
+     replaced with a generic string.
 
 4. **Chat access** — Our dashboard / API / Embeddable widget. Single-select.
    Dashboard needs no backend; API works via BE Gap 335. **The widget is disabled**
@@ -915,3 +922,34 @@ healthy and only one Playwright pass runs at a time -- confirmed by this
 section's clean isolated re-run, where all of those pass. The 9 real failures
 listed above are the same 9 that reproduce with the machine healthy, run alone,
 run stashed, and run un-stashed -- four independent confirmations.
+
+### 9. FE Gap 742 — Drive archive un-gated, no tracker ids in customer copy (2026-12-15)
+
+**What changed** (`app/settings/workflows/page.tsx`): `drive_archive` in
+`OUTPUT_DESTINATIONS` lost its hardcoded `unavailable` text ("Not available yet —
+BE Gap 338 will build the Google Drive write-back.") and gained
+`configuredAt: Settings → Connectors`. The step 3 subtitle ("One of these is still
+being built…") now names the two preconditions instead. The `Option.unavailable`
+doc comment now says the text is customer copy, must never name an internal id, and
+must be removed in the same change that ships the backend. No logic changed: the
+backend (`routers/settings.py::_validate_output_destinations` →
+`services/workflow_outputs.py::drive_archive_readiness`) already accepted
+`drive_archive` and already returned a 422 for a connection without a write grant.
+
+**Tests** (`e2e/workflow-wizard.spec.ts`, now 10 tests): the step 3 test asserts a
+property: *no* output card is `aria-disabled` or says "Not available yet", and
+`drive_archive` multi-selects with `email_summary` + `webhook`. A new test walks
+all five tabs and asserts nothing inside `<main>` matches `/(BE|FE|Website)? ?Gap \d+/`.
+The 422 test now uses the backend's real read-only-grant message.
+
+**Evidence:** `npm run typecheck` clean. `npx playwright test e2e/workflow-wizard.spec.ts
+--workers=1` → **10 passed (1.1m)**. Mutation check: with the old `unavailable` line
+put back, both FE Gap 742 tests fail (`toHaveAttribute` and `not.toContainText`).
+Note: on a cold `next dev`, the first one or two tests can fail with "session closed"
+while the route compiles; this happened in the first run and in an unchanged test, and
+a rerun passes. That is environment flakiness, not this change.
+
+**Not handled / not verified:** a real Drive write from a tenant who picks this
+destination was not re-run here (BE Gap 338's own evidence covers it). `/flows`
+still shows gap ids in its node labels. It is an internal pipeline diagram, not
+part of the customer setup flow, so it is out of scope here.

@@ -12,11 +12,10 @@ import { test, expect, Page } from "@playwright/test";
  * be forceable, the save round-trip and its failure path, and the Quick Start
  * panel) is what is under test here, not the backend's validation rules.
  *
- * Current state, verified by reading app/settings/workflows/page.tsx before
- * writing this spec (not assumed from the feature doc): drive_archive is the
- * ONLY option still rendered disabled ("Not available yet -- BE Gap 338").
- * Both email_summary (BE Gap 339) and the widget chat-access option (BE Gap
- * 341 / FE Gap 325) are live and selectable.
+ * Current state: no option on any step is disabled. drive_archive (BE Gap
+ * 338) was the last one, left hardcoded disabled with a "BE Gap 338" pill
+ * until FE Gap 742; email_summary (BE Gap 339) and the widget chat-access
+ * option (BE Gap 341 / FE Gap 325) were un-gated earlier.
  */
 
 const json = (body: unknown, extra: Partial<{ status: number }> = {}) => ({
@@ -152,28 +151,45 @@ test.describe("Setup Wizard -- step navigation and selection semantics", () => {
     await expect(page.getByText("readonly", { exact: true })).toBeVisible();
   });
 
-  test("step 3: drive_archive is disabled and cannot be force-selected; email_summary and webhook can", async ({
+  test("step 3: every output destination is live and multi-selectable, drive_archive included (FE Gap 742)", async ({
     page,
   }) => {
     await page.getByRole("button", { name: "Next" }).click();
     await page.getByRole("button", { name: "Next" }).click();
     await expect(page.getByRole("heading", { name: "Where should results go?" })).toBeVisible();
 
+    // Property, not a list: no destination on this step is gated. A new option
+    // added later with `unavailable` set fails here and has to justify itself.
+    const cards = page.locator('[data-testid^="workflow-option-"]');
+    const count = await cards.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+      await expect(cards.nth(i)).toHaveAttribute("aria-disabled", "false");
+      await expect(cards.nth(i)).not.toContainText("Not available yet");
+    }
+
     const drive = option(page, "drive_archive");
-    await expect(drive).toHaveAttribute("aria-disabled", "true");
-    await expect(drive).toContainText("Not available yet");
-    await drive.click({ force: true });
-    await expect(drive).toHaveAttribute("aria-checked", "false");
+    await expect(drive).toContainText("Settings → Connectors");
+    await drive.click();
+    await expect(drive).toHaveAttribute("aria-checked", "true");
 
     const emailSummary = option(page, "email_summary");
-    await expect(emailSummary).toHaveAttribute("aria-disabled", "false");
-    await expect(emailSummary).not.toContainText("Not available yet");
     await emailSummary.click();
     await expect(emailSummary).toHaveAttribute("aria-checked", "true");
 
     await option(page, "webhook").click();
     await expect(option(page, "webhook")).toHaveAttribute("aria-checked", "true");
     await expect(emailSummary).toHaveAttribute("aria-checked", "true");
+    await expect(drive).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("no step shows an internal tracker id to the customer (FE Gap 742)", async ({ page }) => {
+    const internalId = /\b(BE|FE|Website)?\s?Gap \d+/;
+    for (const tab of ["Input channels", "Audit policy", "Output destinations", "Chat access", "Review"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      // Shell's <main> wraps the page's own <main>; the outer one covers both.
+      await expect(page.locator("main").first()).not.toContainText(internalId);
+    }
   });
 
   test("step 4: the widget option is live (no pill, selectable) and shows the missing-token hint at zero tokens", async ({
@@ -293,9 +309,13 @@ test.describe("Setup Wizard -- save", () => {
 
   test("a 422 shows the backend message verbatim and leaves the draft untouched", async ({ page }) => {
     await stubShell(page, { workflowGet: EMPTY_CONFIG });
+    // The 422 the backend actually sends today (routers/settings.py,
+    // _validate_output_destinations): drive_archive without a write grant.
     const DETAIL =
-      "These output destinations are not available yet and were not saved: " +
-      "drive_archive -- BE Gap 338 (Google Drive write-back). Available now: webhook, dashboard_only, email_summary.";
+      "drive_archive needs a Google Drive connection that this workspace has authorized for writing. " +
+      "The connected Google Drive account granted read-only access. Reconnect Google Drive under " +
+      "Settings -> Connectors and approve the access request; the existing connection was authorized " +
+      "for read-only access, which cannot write files back.";
     await page.route("**/api/settings/workflow", (route) => {
       if (route.request().method() === "GET") return route.fulfill(json(EMPTY_CONFIG));
       if (route.request().method() === "PUT") return route.fulfill(json({ detail: DETAIL }, { status: 422 }));

@@ -19,12 +19,12 @@
  *      authoritative and can legitimately differ from what was sent; every
  *      piece of form state is re-seeded from the PUT response rather than
  *      assumed to match the local draft.
- *   3. **Unbuilt output destinations are rejected with a 422**, not stored.
- *      One is left (`drive_archive`, BE Gap 338) and it is disabled here so a
- *      user cannot lose a selection, but `handleSave` still surfaces the
- *      backend's own message and keeps the draft intact if one ever gets
- *      through. `email_summary` became selectable when BE Gap 339 built its
- *      delivery; `chat_access: "widget"` became selectable when BE Gap 341
+ *   3. **A destination whose precondition is unmet is rejected with a 422**,
+ *      not stored. None is unbuilt any more: `email_summary` (BE Gap 339) and
+ *      `drive_archive` (BE Gap 338; un-gated here by FE Gap 742) are both
+ *      selectable, and `handleSave` surfaces the backend's own message (no
+ *      registered sender / no write-authorized Drive) and keeps the draft
+ *      intact. `chat_access: "widget"` became selectable when BE Gap 341
  *      built the widget runtime and FE Gap 325 built the token UI.
  *
  * Settings screens in this app call the proxy routes with a bare `fetch`, not
@@ -97,8 +97,10 @@ interface Option {
   icon: React.ComponentType<{ className?: string }>;
   /**
    * Set when the thing this option describes does not exist yet. The option is
-   * rendered, disabled, with this text as the reason — naming the gap that will
-   * build it, so "coming soon" is a specific claim rather than a vague one.
+   * rendered, disabled, with this text as the reason. It is customer-facing
+   * copy: describe what is missing in product terms, never an internal tracker
+   * id (FE Gap 742 — "BE Gap 338" reached a demo recording this way). Remove it
+   * in the same change that ships the backend for the option.
    */
   unavailable?: string;
   /** Where in the product this channel/destination is actually configured. */
@@ -178,12 +180,15 @@ const AUDIT_POLICIES: (Option & { scope: string; caution: string })[] = [
 ];
 
 /**
- * Email summary (BE Gap 339) landed 2026-08-30 -- the backend now accepts and
- * delivers it, gated on the tenant having at least one registered sender
- * address (the same allowlist Settings -> Email Setup manages). Drive archive
- * (BE Gap 338) is still designed but nothing delivers to it; the backend
- * answers 422 rather than storing a choice it cannot honour, so it stays
- * rendered disabled to avoid a selection that silently gets lost on save.
+ * Every destination here is built. Email summary (BE Gap 339) is gated on the
+ * tenant having at least one registered sender address (the allowlist Settings
+ * -> Email Setup manages). Drive archive (BE Gap 338, built 2026-08-30) is gated
+ * on a Google Drive connection authorized for *writing* -- a connection made
+ * before that date consented to drive.readonly only. Both preconditions are
+ * enforced by the backend as a 422 whose detail `handleSave` shows verbatim,
+ * keeping the draft. FE Gap 742: Drive archive stayed hardcoded disabled here
+ * for 3½ months after the backend shipped it, until the founder caught the
+ * stale "BE Gap 338" pill in a demo recording.
  */
 const OUTPUT_DESTINATIONS: Option[] = [
   {
@@ -198,7 +203,7 @@ const OUTPUT_DESTINATIONS: Option[] = [
     label: "Google Drive archive",
     desc: "Processed invoices and their extracted data written back to a Drive folder.",
     icon: FolderSync,
-    unavailable: "Not available yet — BE Gap 338 will build the Google Drive write-back.",
+    configuredAt: { label: "Settings → Connectors", href: "/settings/connectors" },
   },
   {
     value: "webhook",
@@ -860,15 +865,14 @@ export default function WorkflowSettingsPage() {
             <>
               <div>
                 <h2 className="font-semibold text-sm text-white">Where should results go?</h2>
-                {/* Was "Two of these" — email summary became selectable when BE
-                    Gap 339 built its delivery, leaving only the Drive archive
-                    disabled. Corrected here because it is the same "not
-                    available yet" mechanism FE Gap 325 is changing one step
-                    along, and a count the user can see is wrong reads as
-                    carelessness about the rest of the claim. */}
+                {/* FE Gap 742: this used to say "One of these is still being
+                    built" (and before BE Gap 339, "Two of these"). BE Gap 338
+                    built the Drive archive on 2026-08-30, so every destination
+                    here is real; the line now says what each one needs. */}
                 <p className="text-xs text-slate-400 mt-0.5">
-                  One of these is still being built and cannot be selected yet — it is listed so you
-                  know it is coming, not to imply it works.
+                  Pick as many as you like. Each card says where it is set up — email summaries need a
+                  registered sender address, and the Drive archive needs Google Drive connected with
+                  permission to write.
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
