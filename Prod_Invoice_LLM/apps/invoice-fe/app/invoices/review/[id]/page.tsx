@@ -21,6 +21,7 @@ import {
 import { apiClient } from "@/lib/apiClient";
 import { alertRef, correctionErrorMessage, resolveNotice, savedValues } from "@/lib/correctionResponse";
 import { formatCurrency } from "@/lib/utils";
+import { LINE_SUM_LABEL, lineSumBasis, sumLineAmounts } from "@/lib/lineItemsTotal";
 import { useAuth } from "@/hooks/useAuth";
 import { PageHeaderActions, usePageHeader } from "@/components/layout/PageHeaderContext";
 import PdfViewerCanvas from "@/components/audit/PdfViewerCanvas";
@@ -387,14 +388,18 @@ export default function AuditorReviewPage() {
   const saveItems = () => {
     if (!invoice) return;
     const newItems = [...editedItems];
-    const newSubtotal = newItems.reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
-    
-    setInvoice((prev) => prev ? { ...prev, items: newItems, subtotal: newSubtotal } : null);
-    setCorrections((prev) => ({
-      ...prev,
-      items: newItems,
-      subtotal: newSubtotal,
-    }));
+    // FE Gap 743: the lines' sum is the invoice's subtotal only when the lines are
+    // pre-tax. That is checked against the stored figures before the edit; on an
+    // invoice whose line amounts include tax (or match neither figure) the stored
+    // subtotal is left alone — the reviewer corrects it in its own field.
+    if (lineSumBasis(invoice.items, invoice.subtotal, invoice.grand_total) === "subtotal") {
+      const newSubtotal = sumLineAmounts(newItems);
+      setInvoice((prev) => prev ? { ...prev, items: newItems, subtotal: newSubtotal } : null);
+      setCorrections((prev) => ({ ...prev, items: newItems, subtotal: newSubtotal }));
+    } else {
+      setInvoice((prev) => prev ? { ...prev, items: newItems } : null);
+      setCorrections((prev) => ({ ...prev, items: newItems }));
+    }
     setIsEditingItems(false);
   };
 
@@ -611,6 +616,9 @@ export default function AuditorReviewPage() {
 
   const isResolved = ["PAID", "REJECTED"].includes(invoice.status);
   const hasUnsavedCorrections = Object.keys(corrections).length > 0;
+  // FE Gap 743: the lines' sum is named by the stored figure it adds up to —
+  // "Subtotal" only when the line amounts are pre-tax.
+  const lineSumLabel = LINE_SUM_LABEL[lineSumBasis(invoice.items, invoice.subtotal, invoice.grand_total)];
 
   return (
     <div className="-m-8 p-3.5 xl:p-4 flex h-full flex-col gap-3.5 overflow-y-auto custom-scrollbar">
@@ -1142,7 +1150,7 @@ export default function AuditorReviewPage() {
                   {(isEditingItems ? editedItems : (invoice.items ?? [])).length} items
                 </span>
                 <span className="rounded bg-blue-950/40 px-2 py-0.5 font-mono text-[11px] text-blue-300 border border-blue-800/40">
-                  Subtotal: {fmt((isEditingItems ? editedItems : (invoice.items ?? [])).reduce((s, i) => s + (i.amount ?? 0), 0), invoice.currency)}
+                  {lineSumLabel}: {fmt(sumLineAmounts(isEditingItems ? editedItems : invoice.items), invoice.currency)}
                 </span>
               </div>
 
@@ -1255,10 +1263,10 @@ export default function AuditorReviewPage() {
                     </tr>
                     <tr className="border-t border-[#222D3D]">
                       <td colSpan={4} className="pt-2 text-xs text-slate-500">
-                        Subtotal
+                        {lineSumLabel}
                       </td>
                       <td className="pt-2 text-right text-xs font-medium text-slate-300">
-                        {fmt(editedItems.reduce((s, i) => s + (i.amount ?? 0), 0), invoice.currency)}
+                        {fmt(sumLineAmounts(editedItems), invoice.currency)}
                       </td>
                       <td></td>
                     </tr>
@@ -1296,10 +1304,10 @@ export default function AuditorReviewPage() {
                     <tfoot>
                       <tr className="border-t border-[#222D3D]">
                         <td colSpan={4} className="pt-2 text-xs text-slate-500">
-                          Subtotal
+                          {lineSumLabel}
                         </td>
                         <td className="pt-2 pl-1 pr-1.5 text-right text-xs font-medium text-slate-300">
-                          {fmt(invoice.items.reduce((s, i) => s + (i.amount ?? 0), 0), invoice.currency)}
+                          {fmt(sumLineAmounts(invoice.items), invoice.currency)}
                         </td>
                       </tr>
                     </tfoot>

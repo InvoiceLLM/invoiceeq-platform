@@ -7,6 +7,7 @@ import Link from "next/link";
 import { apiClient } from "@/lib/apiClient";
 import { alertRef, correctionErrorMessage, resolveNotice, savedValues } from "@/lib/correctionResponse";
 import { formatCurrency } from "@/lib/utils";
+import { LINE_SUM_LABEL, lineSumBasis, sumLineAmounts } from "@/lib/lineItemsTotal";
 import { PageHeaderActions, usePageHeader } from "@/components/layout/PageHeaderContext";
 import { canCloneSource } from "@/types/invoice";
 import PdfViewerCanvas from "@/components/audit/PdfViewerCanvas";
@@ -25,6 +26,8 @@ interface OutboundInvoiceDetail {
   invoice_date: string | null;
   due_date: string | null;
   grand_total: number | null;
+  /** Returned by the API; read only to name the Line Items sum (FE Gap 743). */
+  subtotal?: number | null;
   tax_amount: number | null;
   /**
    * FE Gap 183: ISO-4217 code. The backend has always returned it (this page
@@ -732,7 +735,8 @@ export default function OutboundAuditorReviewPage() {
                 {(invoice.items ?? []).length} items
               </span>
               <span className="rounded bg-blue-950/40 px-2 py-0.5 font-mono text-[11px] text-blue-300 border border-blue-800/40">
-                Subtotal: {fmt((invoice.items ?? []).reduce((s, i) => s + (i.amount ?? 0), 0), invoice.currency)}
+                {/* FE Gap 743: "Subtotal" only when the lines add up to the stored subtotal. */}
+                {LINE_SUM_LABEL[lineSumBasis(invoice.items, invoice.subtotal, invoice.grand_total)]}: {fmt(sumLineAmounts(invoice.items), invoice.currency)}
               </span>
             </div>
           </div>
